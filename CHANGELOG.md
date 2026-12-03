@@ -10,7 +10,8 @@
 
 ### Changed
 
-- 빌드 도구 pnpm을 12.18.0에서 12.21.0으로 올렸다(`packageManager`, `pnpm-lock.yaml`의 `packageManagerDependencies`). 위험: `corepack enable`을 쓰는 환경은 영향이 없다. 롤백: `packageManager`와 lockfile을 되돌린다.
+- 빌드 도구 pnpm을 12.18.0에서 12.26.0으로 올렸다. 롤백하려면 루트와 AWS 시크릿 어댑터의 `packageManager` 및 lockfile을 되돌린다.
+- SQLite 드라이버 `better-sqlite3`를 13.2.0으로 올렸다(내장 SQLite 3.54.1). 드라이버 호환 범위에 13이 포함된 TypeORM 1.1.4를 함께 적용했다.
 
 ## [1.7.1] - 2026-11-09
 

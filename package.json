@@ -2,7 +2,7 @@
   "name": "storix",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=24.18"
   },
@@ -18,7 +18,7 @@
     "contract": "turbo run build --filter=@cp949/storix-api && node apps/contract/src/cli.ts"
   },
   "devDependencies": {
-    "oxfmt": "0.79.0",
+    "oxfmt": "0.81.0",
     "turbo": "2.11.13"
   }
 }
