@@ -2,7 +2,7 @@
   "name": "storix-secret-source-aws",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "type": "module",
   "exports": {
     ".": "./index.js"
@@ -16,10 +16,10 @@
     "typecheck": "tsc --allowJs --checkJs --noEmit --module nodenext --target es2023 --types node index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-secrets-manager": "3.1184.0"
+    "@aws-sdk/client-secrets-manager": "3.1189.0"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "typescript": "6.0.3"
   }
 }
