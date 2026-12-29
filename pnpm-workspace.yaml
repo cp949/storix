@@ -21,5 +21,3 @@ overrides:
   deepmerge: npm:@cp949/deepmerge@4.3.2
   "glob@>=9.0.0 <14.0.2": ^14.0.4
   "minimatch@>=7.0.0 <11.0.1": ^11.0.5
-  # Nest CLI 12.0.15의 minimatch 고정 버전은 GHSA-3924-r96c-gp9w의 취약 범위에 있다.
-  "@nestjs/cli@12.0.15>minimatch": 11.0.13

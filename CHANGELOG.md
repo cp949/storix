@@ -10,13 +10,14 @@
 
 ### Changed
 
-- 빌드 도구 pnpm을 12.18.0에서 12.29.0으로 올렸다. 롤백하려면 루트와 AWS 시크릿 어댑터의 `packageManager` 및 lockfile을 되돌린다.
-- S3 스토리지와 AWS 시크릿 어댑터의 AWS SDK를 3.1189.0으로 올렸다. API 헬스 체크의 `@nestjs/terminus`는 12.2.1, 오류 보고의 `@sentry/node`는 11.27.0, 데모 WAS의 HTTP 클라이언트 `undici`는 8.14.1로 올렸다.
+- 워크스페이스의 pnpm을 12.31.0, AWS 시크릿 어댑터의 pnpm을 12.29.0으로 올렸다. 롤백하려면 해당 `packageManager`와 lockfile을 되돌린다.
+- API와 데모 WAS의 NestJS를 12.7.6으로 올렸다. S3 스토리지의 AWS SDK는 3.1197.0, AWS 시크릿 어댑터의 AWS SDK는 3.1189.0으로 올렸다. API 헬스 체크의 `@nestjs/terminus`는 12.2.1, 오류 보고의 `@sentry/node`는 11.29.0, 데모 WAS의 HTTP 클라이언트 `undici`는 8.14.1로 올렸다.
 - SQLite 드라이버 `better-sqlite3`를 13.2.0으로 올렸다(내장 SQLite 3.54.1). 드라이버 호환 범위에 13이 포함된 TypeORM 1.1.4를 함께 적용했다.
 
 ### Security
 
-- API의 Sentry와 개발 도구가 사용하는 `minimatch`를 11.0.13으로 올려 공유 매처 캐시 취약점([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w))을 수정했다.
+- API와 데모 WAS의 테스트 도구가 사용하는 `semver`를 6.3.2와 7.8.6으로 올려 버전 범위 파싱의 서비스 거부 취약점([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6))을 수정했다.
+- API의 Sentry와 개발 도구가 사용하는 `minimatch`를 패치 버전으로 올려 공유 매처 캐시 취약점([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w))을 수정했다.
 
 ## [1.7.1] - 2026-11-09
 
