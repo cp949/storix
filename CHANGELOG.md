@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [1.7.2] - 2027-01-01
+
 ### Changed
 
 - PostgreSQL에서 감사 로그(`audit_log`)를 비동기 커밋(`synchronous_commit = off`)으로 저장한다. 동시 요청이 많을 때 DB 커넥션이 감사 기록의 디스크 쓰기를 기다리느라 묶여 읽기까지 느려지던 문제를 줄인다. 파일·namespace 변경의 커밋 방식은 그대로다. 위험: PostgreSQL이 비정상 종료하면 직전 감사 행이 사라질 수 있다. PostgreSQL 기본 설정에서 유실 구간은 1초 미만이다(api ADR-0010). SQLite는 달라지지 않는다. 설정과 migration은 필요 없다. 롤백: 이전 이미지로 되돌린다.
