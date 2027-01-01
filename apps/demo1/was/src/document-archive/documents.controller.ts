@@ -1,11 +1,15 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import {
   Body,
   BadRequestException,
+  BadGatewayException,
   Controller,
   Delete,
   Get,
   Headers,
   HttpCode,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -31,8 +35,9 @@ import { resolveExternalPath, resolveInternalPath } from './path-guard.js';
 import { requireStringFields } from './request-body.js';
 import { UploadSessionInvalidRequestError, UploadSessionNotFoundError } from './document-archive.errors.js';
 
-function toExternalEntry(user: DemoUser, entry: FileEntry): FileEntry {
-  return { ...entry, path: resolveExternalPath(user, entry.path) };
+function toExternalEntry(user: DemoUser, entry: FileEntry, rustMode = false): FileEntry {
+  const path = resolveExternalPath(user, entry.path);
+  return { ...entry, path, ...(rustMode ? { name: path.slice(1) } : {}) };
 }
 
 function parseUploadSessionCreateRequest(body: unknown): UploadSessionCreateRequest {
@@ -65,11 +70,22 @@ export class DocumentsController {
     @Headers('x-demo-user') demoUserHeader: string | undefined,
     @Query('path') path: string | string[] | undefined,
     @Query('cursor') cursor: string | string[] | undefined,
+    @Res({ passthrough: true }) res?: Response,
   ) {
+    const { rustMode } = this.storixClient;
+    if (rustMode) res?.setHeader('Cache-Control', 'no-store');
     const user = parseDemoUser(demoUserHeader);
-    const internalPath = resolveInternalPath(user, firstQueryValue(path) ?? '');
+    const internalPath = resolveInternalPath(
+      user,
+      firstQueryValue(path) ?? '',
+      rustMode ? 'prefix' : undefined,
+    );
     const page = await this.storixClient.list(internalPath, firstQueryValue(cursor));
-    return { items: page.items.map((entry) => toExternalEntry(user, entry)), nextCursor: page.nextCursor };
+    return {
+      items: page.items.map((entry) => toExternalEntry(user, entry, rustMode)),
+      nextCursor: page.nextCursor,
+      ...(rustMode ? { mode: 'rust' as const } : {}),
+    };
   }
 
   @Patch('mime-type')
@@ -110,6 +126,65 @@ export class DocumentsController {
     return { items: page.items.map((entry) => toExternalEntry(user, entry)), nextCursor: page.nextCursor };
   }
 
+  @Get('content')
+  async getContent(
+    @Headers('x-demo-user') demoUserHeader: string | undefined,
+    @Query('path') path: string | string[] | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!this.storixClient.rustMode) throw new NotFoundException();
+
+    res.setHeader('Cache-Control', 'no-store');
+    const user = parseDemoUser(demoUserHeader);
+    const internalPath = resolveInternalPath(user, firstQueryValue(path) ?? '', 'file');
+    const abort = new AbortController();
+    const onClose = () => {
+      if (!res.writableFinished) abort.abort();
+    };
+
+    let content: Readable | undefined;
+    res.once('close', onClose);
+    try {
+      const upstream = await this.storixClient.readContent(internalPath, abort.signal);
+      const encoding = upstream.headers.get('content-encoding');
+      if (upstream.status !== 200 || !upstream.body || (encoding !== null && encoding !== 'identity')) {
+        await upstream.body?.cancel();
+        throw new BadGatewayException('Rust 파일 응답이 올바르지 않음');
+      }
+
+      // pipeline이 응답을 소유하기 전에 첫 읽기를 확인해야 오류를 JSON으로 반환할 수 있다.
+      content = Readable.fromWeb(upstream.body, { signal: abort.signal });
+      const chunks = content.iterator();
+      const first = await chunks.next().catch(() => {
+        throw new BadGatewayException('Rust 파일 본문을 읽을 수 없음');
+      });
+
+      res.attachment(internalPath.slice(internalPath.lastIndexOf('/') + 1));
+      res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      for (const name of ['content-length', 'x-content-sha256']) {
+        const value = upstream.headers.get(name);
+        if (value !== null) res.setHeader(name, value);
+      }
+      await pipeline(
+        async function* () {
+          if (!first.done) {
+            yield first.value;
+            yield* chunks;
+          }
+        },
+        res,
+        { signal: abort.signal },
+      );
+    } catch (error) {
+      if (!res.destroyed) throw error;
+    } finally {
+      content?.destroy();
+      res.off('close', onClose);
+    }
+  }
+
   @Put('content')
   async putContent(
     @Headers('x-demo-user') demoUserHeader: string | undefined,
@@ -120,7 +195,12 @@ export class DocumentsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const user = parseDemoUser(demoUserHeader);
-    const internalPath = resolveInternalPath(user, firstQueryValue(path) ?? '');
+    const { rustMode } = this.storixClient;
+    const internalPath = resolveInternalPath(
+      user,
+      firstQueryValue(path) ?? '',
+      rustMode ? 'file' : undefined,
+    );
 
     const entry = await this.storixClient.upload(internalPath, toWebStream(req), {
       mimeType: contentType,
@@ -128,7 +208,7 @@ export class DocumentsController {
     });
 
     res.status(201);
-    return toExternalEntry(user, entry);
+    return toExternalEntry(user, entry, rustMode);
   }
 
   @Post('upload-sessions')

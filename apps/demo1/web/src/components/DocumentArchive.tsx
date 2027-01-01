@@ -10,6 +10,7 @@ import {
   uploadDocument,
   setDocumentMimeType,
   createDownload,
+  getDocumentContent,
   publishDocument,
   unpublishDocument,
 } from "../api/client";
@@ -34,6 +35,7 @@ export function DocumentArchive({ user }: DocumentArchiveProps) {
 
 function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
   const [currentPath, setCurrentPath] = useState("/");
+  const [backend, setBackend] = useState<"legacy" | "rust">();
   const [items, setItems] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchName, setSearchName] = useState("");
@@ -58,6 +60,16 @@ function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
   const listEpochRef = useRef(0);
   const searchEpochRef = useRef(0);
   const searchedNameRef = useRef("");
+  const activeDownloads = useRef(new Set<AbortController>());
+
+  useEffect(() => {
+    const downloads = activeDownloads.current;
+    return () => {
+      for (const download of downloads) {
+        download.abort();
+      }
+    };
+  }, []);
 
   // 현재 경로 목록을 첫 페이지부터 다시 불러온다. 응답 처리는 아래 effect가 맡아
   // 늦은 응답 폐기 로직이 한 곳에만 있다.
@@ -74,6 +86,7 @@ function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
         if (cancelled) {
           return;
         }
+        setBackend(pageResult.mode ?? "legacy");
         setItems(pageResult.items);
         setListCursor(pageResult.nextCursor);
         clearError();
@@ -261,12 +274,29 @@ function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
   }
 
   async function handleDownload(item: FileEntry) {
+    const downloadRequest = new AbortController();
+    const { signal } = downloadRequest;
+    activeDownloads.current.add(downloadRequest);
     try {
-      const download = await createDownload(user, item.path);
-      window.open(download.url, "_blank");
+      if (backend === "rust") {
+        const contents = await getDocumentContent(user, item.path, signal);
+        if (signal.aborted) return;
+        const url = URL.createObjectURL(contents);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = item.path.split("/").at(-1) ?? item.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        const download = await createDownload(user, item.path, signal);
+        if (signal.aborted) return;
+        window.open(download.url, "_blank");
+      }
       clearError();
     } catch (cause) {
-      reportError(cause);
+      if (!signal.aborted) reportError(cause);
+    } finally {
+      activeDownloads.current.delete(downloadRequest);
     }
   }
 
@@ -322,60 +352,67 @@ function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
 
   const breadcrumbSegments = splitBreadcrumb(currentPath);
   const visibleItems = searchResults ?? items;
+  const showArchiveTools = backend === "legacy";
 
   return (
     <section aria-label="문서 아카이브" className="archive-layout">
-      <aside className="archive-sidebar">
-        <FolderTree
-          user={user}
-          selectedPath={currentPath}
-          onNavigate={handleNavigate}
-          refreshKey={treeRefreshKey}
-        />
-      </aside>
+      {showArchiveTools && (
+        <aside className="archive-sidebar">
+          <FolderTree
+            user={user}
+            selectedPath={currentPath}
+            onNavigate={handleNavigate}
+            refreshKey={treeRefreshKey}
+          />
+        </aside>
+      )}
 
       <div className="archive-main">
-        <nav aria-label="현재 위치">
-          <button type="button" onClick={() => handleNavigate("/")}>
-            root
-          </button>
-          {breadcrumbSegments.map((segment, index) => {
-            const path = `/${breadcrumbSegments.slice(0, index + 1).join("/")}`;
-            return (
-              <span key={path}>
-                {" / "}
-                <button type="button" onClick={() => handleNavigate(path)}>
-                  {segment}
-                </button>
-              </span>
-            );
-          })}
-        </nav>
+        {showArchiveTools && (
+          <nav aria-label="현재 위치">
+            <button type="button" onClick={() => handleNavigate("/")}>
+              root
+            </button>
+            {breadcrumbSegments.map((segment, index) => {
+              const path = `/${breadcrumbSegments.slice(0, index + 1).join("/")}`;
+              return (
+                <span key={path}>
+                  {" / "}
+                  <button type="button" onClick={() => handleNavigate(path)}>
+                    {segment}
+                  </button>
+                </span>
+              );
+            })}
+          </nav>
+        )}
 
         <div className="archive-toolbar">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleSearch();
-            }}
-          >
-            <label>
-              검색어
-              <input
-                value={searchName}
-                onChange={(event) => setSearchName(event.target.value)}
-              />
-            </label>
-            <button type="submit">검색</button>
-            {searchResults !== null && (
-              <button type="button" onClick={handleBackToList}>
-                목록으로 돌아가기
-              </button>
-            )}
-            <p className="archive-hint">
-              검색은 항상 전체 폴더를 대상으로 합니다.
-            </p>
-          </form>
+          {showArchiveTools && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleSearch();
+              }}
+            >
+              <label>
+                검색어
+                <input
+                  value={searchName}
+                  onChange={(event) => setSearchName(event.target.value)}
+                />
+              </label>
+              <button type="submit">검색</button>
+              {searchResults !== null && (
+                <button type="button" onClick={handleBackToList}>
+                  목록으로 돌아가기
+                </button>
+              )}
+              <p className="archive-hint">
+                검색은 항상 전체 폴더를 대상으로 합니다.
+              </p>
+            </form>
+          )}
 
           <div
             className="archive-upload"
@@ -408,33 +445,38 @@ function DocumentArchiveForUser({ user }: DocumentArchiveProps) {
             </p>
           </div>
 
-          <ResumableUpload
-            key={`${user}:${currentPath}`}
-            user={user}
-            currentPath={currentPath}
-            onComplete={async () => {
-              handleBackToList();
-              setTreeRefreshKey((key) => key + 1);
-              reloadList();
-            }}
-          />
-
-          <form onSubmit={handleCreateDirectory}>
-            <label>
-              새 폴더 이름
-              <input
-                value={newFolderName}
-                onChange={(event) => setNewFolderName(event.target.value)}
+          {showArchiveTools && (
+            <>
+              <ResumableUpload
+                key={`${user}:${currentPath}`}
+                user={user}
+                currentPath={currentPath}
+                onComplete={async () => {
+                  handleBackToList();
+                  setTreeRefreshKey((key) => key + 1);
+                  reloadList();
+                }}
               />
-            </label>
-            <button type="submit">폴더 만들기</button>
-          </form>
+
+              <form onSubmit={handleCreateDirectory}>
+                <label>
+                  새 폴더 이름
+                  <input
+                    value={newFolderName}
+                    onChange={(event) => setNewFolderName(event.target.value)}
+                  />
+                </label>
+                <button type="submit">폴더 만들기</button>
+              </form>
+            </>
+          )}
         </div>
 
         <EntryList
           items={visibleItems}
           selectedPath={selectedPath}
           loading={loading}
+          fileOnly={!showArchiveTools}
           publishedLinks={publishedLinks}
           onSelect={(item) => setSelectedPath(item.path)}
           onOpenDirectory={(item) => handleNavigate(item.path)}

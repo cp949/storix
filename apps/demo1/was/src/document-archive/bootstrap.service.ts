@@ -9,6 +9,10 @@ export class BootstrapService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     const demoNamespaceId = await this.storixClient.ensureDemoNamespace();
+    if (this.storixClient.rustMode) {
+      this.logger.log(`namespace 준비 완료: demo=${demoNamespaceId}`);
+      return;
+    }
     const publicNamespaceId = await this.storixClient.ensurePublicNamespace();
     this.logger.log(`namespace 준비 완료: demo=${demoNamespaceId}, public=${publicNamespaceId}`);
   }

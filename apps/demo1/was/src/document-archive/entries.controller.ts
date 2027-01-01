@@ -33,8 +33,9 @@ export class EntriesController {
   ): Promise<void> {
     const user = parseDemoUser(demoUserHeader);
     const fields = requireStringFields(body, ['source', 'destination']);
-    const source = resolveInternalPath(user, fields.source);
-    const destination = resolveInternalPath(user, fields.destination);
+    const rustScope = this.storixClient.rustMode ? 'file' : undefined;
+    const source = resolveInternalPath(user, fields.source, rustScope);
+    const destination = resolveInternalPath(user, fields.destination, rustScope);
     await this.storixClient.copy(source, destination);
   }
 
@@ -46,7 +47,8 @@ export class EntriesController {
     @Query('recursive') recursive: string | string[] | undefined,
   ): Promise<void> {
     const user = parseDemoUser(demoUserHeader);
-    const internalPath = resolveInternalPath(user, firstQueryValue(path) ?? '');
+    const rustScope = this.storixClient.rustMode ? 'file' : undefined;
+    const internalPath = resolveInternalPath(user, firstQueryValue(path) ?? '', rustScope);
     await this.storixClient.remove(internalPath, firstQueryValue(recursive) === 'true');
   }
 }

@@ -4,9 +4,9 @@ export interface FileEntry {
   readonly type: 'FILE' | 'DIRECTORY';
   readonly size: number | null;
   readonly mimeType: string | null;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly version: number;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly version?: number;
 }
 
 export interface FileStat extends FileEntry {

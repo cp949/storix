@@ -29,11 +29,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
+async function requestResponse(
   user: DemoUser,
   path: string,
   init?: RequestInit,
-): Promise<T> {
+): Promise<Response> {
   const response = await fetch(`/demo-api${path}`, {
     ...init,
     headers: {
@@ -54,6 +54,15 @@ async function request<T>(
     );
   }
 
+  return response;
+}
+
+async function request<T>(
+  user: DemoUser,
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await requestResponse(user, path, init);
   // 204는 물론, 본문 없는 성공 응답(예: 백엔드가 실수로 204 대신 기본
   // 상태코드를 반환하는 경우)도 JSON.parse가 빈 문자열에서 SyntaxError를
   // 던지지 않도록 파싱 전에 본문 존재 여부를 먼저 확인한다.
@@ -138,6 +147,19 @@ export function uploadDocument(
     headers: { "Content-Type": file.type || "application/octet-stream" },
     body: file,
   });
+}
+
+/** 응답 본문을 다운로드할 바이트 그대로 읽는다. */
+export async function getDocumentContent(
+  user: DemoUser,
+  path: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const query = new URLSearchParams({ path });
+  const response = await requestResponse(user, "/documents/content?" + query, {
+    signal,
+  });
+  return response.blob();
 }
 
 export function setDocumentMimeType(
@@ -236,9 +258,11 @@ export function cancelUploadSession(
 export function createDownload(
   user: DemoUser,
   path: string,
+  signal?: AbortSignal,
 ): Promise<PresignedDownload> {
   return request(user, "/documents/download", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path }),
   });

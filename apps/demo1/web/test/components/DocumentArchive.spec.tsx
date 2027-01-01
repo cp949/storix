@@ -110,6 +110,80 @@ describe("DocumentArchive", () => {
     expect(listDocuments).toHaveBeenCalledWith("alice", "/");
   });
 
+  it("백엔드를 확인하기 전에는 기존 아카이브 도구가 표시되지 않는다", () => {
+    vi.mocked(listDocuments).mockReturnValue(new Promise(() => {}));
+
+    render(
+      <ErrorProvider>
+        <DocumentArchive user="alice" />
+      </ErrorProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: "폴더 만들기" })).toBeNull();
+    expect(screen.queryByLabelText("재개 업로드 파일")).toBeNull();
+  });
+
+  it("사용자 전환 시 이전 사용자의 Rust 다운로드를 취소한다", async () => {
+    vi.mocked(listDocuments).mockImplementation(async (user) => ({
+      ...page(user === "alice" ? [entryA] : []),
+      mode: "rust",
+    }));
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockReturnValue(new Promise(() => {}));
+    try {
+      const { rerender } = render(
+        <ErrorProvider>
+          <DocumentArchive user="alice" />
+        </ErrorProvider>,
+      );
+
+      await selectRow("a.txt");
+      fireEvent.click(screen.getByRole("button", { name: "다운로드" }));
+      const signal = fetchSpy.mock.calls[0]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+
+      rerender(
+        <ErrorProvider>
+          <DocumentArchive user="bob" />
+        </ErrorProvider>,
+      );
+      expect(signal?.aborted).toBe(true);
+      expect(await screen.findByText("저장된 문서가 없습니다.")).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("Rust 목록에서는 업로드와 파일 작업만 제공한다", async () => {
+    vi.mocked(listDocuments).mockResolvedValue({
+      ...page([entryA]),
+      mode: "rust",
+    });
+
+    render(
+      <ErrorProvider>
+        <DocumentArchive user="alice" />
+      </ErrorProvider>,
+    );
+
+    await selectRow("a.txt");
+    expect(screen.getByLabelText("파일 업로드")).toBeTruthy();
+    for (const name of ["복사", "삭제", "다운로드"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    for (const name of [
+      "이동",
+      "MIME type 변경",
+      "발행",
+      "검색",
+      "폴더 만들기",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByLabelText("재개 업로드 파일")).toBeNull();
+  });
+
   it("선택 파일 MIME type 수정 성공 시 목록 메타데이터를 갱신한다", async () => {
     vi.mocked(listDocuments).mockResolvedValue(page([entryA]));
     vi.mocked(setDocumentMimeType).mockResolvedValue({
@@ -195,7 +269,7 @@ describe("DocumentArchive", () => {
       </ErrorProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("검색어"), {
+    fireEvent.change(await screen.findByLabelText("검색어"), {
       target: { value: "found" },
     });
     fireEvent.click(screen.getByText("검색"));
@@ -631,7 +705,7 @@ describe("DocumentArchive", () => {
         .mockResolvedValueOnce(page([entryB]));
 
       renderArchive();
-      fireEvent.change(screen.getByLabelText("검색어"), {
+      fireEvent.change(await screen.findByLabelText("검색어"), {
         target: { value: "txt" },
       });
       fireEvent.click(screen.getByText("검색"));

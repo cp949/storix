@@ -5,6 +5,7 @@ export interface EntryListProps {
   readonly items: FileEntry[];
   readonly selectedPath: string | null;
   readonly loading: boolean;
+  readonly fileOnly?: boolean;
   readonly publishedLinks: Record<string, PublicLink>;
   readonly onSelect: (item: FileEntry) => void;
   readonly onOpenDirectory: (item: FileEntry) => void;
@@ -22,6 +23,7 @@ export function EntryList({
   items,
   selectedPath,
   loading,
+  fileOnly = false,
   publishedLinks,
   onSelect,
   onOpenDirectory,
@@ -45,14 +47,16 @@ export function EntryList({
     <div>
       {selectedItem && (
         <div role="toolbar" aria-label="선택 항목 작업">
-          {selectedItem.type === "DIRECTORY" && (
+          {!fileOnly && selectedItem.type === "DIRECTORY" && (
             <button type="button" onClick={() => onOpenDirectory(selectedItem)}>
               열기
             </button>
           )}
-          <button type="button" onClick={() => onMove(selectedItem)}>
-            이동
-          </button>
+          {!fileOnly && (
+            <button type="button" onClick={() => onMove(selectedItem)}>
+              이동
+            </button>
+          )}
           <button type="button" onClick={() => onCopy(selectedItem)}>
             복사
           </button>
@@ -64,7 +68,7 @@ export function EntryList({
               다운로드
             </button>
           )}
-          {selectedItem.type === "FILE" && (
+          {!fileOnly && selectedItem.type === "FILE" && (
             <button
               type="button"
               onClick={() => {
@@ -75,7 +79,8 @@ export function EntryList({
               MIME type 변경
             </button>
           )}
-          {selectedItem.type === "FILE" &&
+          {!fileOnly &&
+            selectedItem.type === "FILE" &&
             (publishedLink ? (
               <button type="button" onClick={() => onUnpublish(selectedItem)}>
                 발행 취소
@@ -88,7 +93,7 @@ export function EntryList({
         </div>
       )}
 
-      {editingMimeType && selectedItem?.type === "FILE" && (
+      {!fileOnly && editingMimeType && selectedItem?.type === "FILE" && (
         <form
           aria-label="MIME type 수정"
           onSubmit={(event) => {
@@ -112,7 +117,7 @@ export function EntryList({
         </form>
       )}
 
-      {publishedLink && (
+      {!fileOnly && publishedLink && (
         <p>
           <a href={publishedLink.url} target="_blank" rel="noreferrer">
             공개 링크
@@ -126,7 +131,9 @@ export function EntryList({
       {loading ? (
         <p>불러오는 중...</p>
       ) : items.length === 0 ? (
-        <p>이 폴더는 비어 있습니다.</p>
+        <p>
+          {fileOnly ? "저장된 문서가 없습니다." : "이 폴더는 비어 있습니다."}
+        </p>
       ) : (
         <table aria-label="문서 목록">
           <thead>

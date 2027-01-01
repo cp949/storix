@@ -4,6 +4,7 @@ const REQUIRED_KEYS = ['DEMO_WAS_STORIX_BASE_URL', 'DEMO_WAS_STORIX_API_KEY'] as
 const ALL_KEYS = [
   ...REQUIRED_KEYS,
   'DEMO_WAS_PORT',
+  'DEMO_WAS_STORIX_BACKEND',
   'DEMO_WAS_NAMESPACE_NAME',
   'DEMO_WAS_NAMESPACE_ID',
   'DEMO_WAS_PUBLIC_NAMESPACE_NAME',
@@ -94,4 +95,42 @@ describe('loadDemoWasConfig', () => {
       expect(() => loadDemoWasConfig()).toThrow(/DEMO_WAS_NAMESPACE_ID/);
     },
   );
+
+  describe('Rust 설정', () => {
+    beforeEach(() => {
+      process.env.DEMO_WAS_STORIX_BACKEND = 'rust';
+      process.env.DEMO_WAS_STORIX_BASE_URL = 'http://127.0.0.1:3210';
+      process.env.DEMO_WAS_NAMESPACE_ID = 'demo-1_private';
+    });
+
+    it('API 키 없이 Rust 전용 namespace ID로 시작한다', () => {
+      expect(loadDemoWasConfig().namespaceId).toBe('demo-1_private');
+    });
+
+    it.each(['', 'A', 'a.b', 'a'.repeat(64), 'a\n'])('잘못된 Rust namespace ID %j를 거부한다', (id) => {
+      process.env.DEMO_WAS_NAMESPACE_ID = id;
+      process.env.DEMO_WAS_STORIX_API_KEY = 'unused';
+      expect(() => loadDemoWasConfig()).toThrow(/DEMO_WAS_NAMESPACE_ID/);
+    });
+
+    it('Rust 모드에는 namespace ID가 필수다', () => {
+      delete process.env.DEMO_WAS_NAMESPACE_ID;
+      process.env.DEMO_WAS_STORIX_API_KEY = 'unused';
+      expect(() => loadDemoWasConfig()).toThrow(/DEMO_WAS_NAMESPACE_ID/);
+    });
+
+    it.each([
+      'http://0.0.0.0:3210',
+      'http://127.0.0.1.example:3210',
+      'http://127.0.0.1@remote.example',
+      'http://user:pass@127.0.0.1:3210',
+      'http://localhost.example:3210',
+      'ftp://127.0.0.1',
+    ])('loopback HTTP 주소만 허용한다 (%s)', (url) => {
+      process.env.DEMO_WAS_STORIX_BASE_URL = url;
+      process.env.DEMO_WAS_NAMESPACE_ID = '63f238da-3f8d-482d-a384-7995994271dc';
+      process.env.DEMO_WAS_STORIX_API_KEY = 'unused';
+      expect(() => loadDemoWasConfig()).toThrow(/DEMO_WAS_STORIX_BASE_URL/);
+    });
+  });
 });

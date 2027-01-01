@@ -22,6 +22,12 @@ describe('resolveInternalPath', () => {
     expect(resolveInternalPath('alice', 'report.txt')).toBe('/documents/alice/report.txt');
   });
 
+  it('레거시 경로는 양 끝 공백과 빈 경로 조각을 제거한다', () => {
+    expect(resolveInternalPath('alice', '  //notes///report.txt  ')).toBe(
+      '/documents/alice/notes/report.txt',
+    );
+  });
+
   it('..이나 .을 포함하면 예외를 던진다', () => {
     expect(() => resolveInternalPath('alice', '../bob/secret.txt')).toThrow(DocumentPathEscapesRootError);
     expect(() => resolveInternalPath('alice', './x')).toThrow(DocumentPathEscapesRootError);

@@ -8,7 +8,11 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   configureHttpPipeline(app);
   const config = app.get<DemoWasConfig>(DEMO_WAS_CONFIG);
-  await app.listen(config.port);
+  if (config.bindHost) {
+    await app.listen(config.port, config.bindHost);
+  } else {
+    await app.listen(config.port);
+  }
 }
 
 bootstrap().catch((error: unknown) => {

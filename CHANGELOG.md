@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- demo1에서 Rust 백엔드에 연결하는 로컬 개발 모드를 제공한다. 목록, 업로드, 다운로드, 복사, 삭제를 지원한다. 실행 방법은 [demo1 README](apps/demo1/README.md#3-rust-백엔드로-개별-dev-실행)를 참조한다.
+
 ## [1.7.2] - 2027-01-01
 
 ### Changed

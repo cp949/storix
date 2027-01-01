@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   createDirectory,
+  getDocumentContent,
   createUploadSession,
   getUploadSession,
   putUploadSessionPart,
@@ -56,6 +57,27 @@ describe("listDocuments", () => {
       code: "DEMO_USER_REQUIRED",
       requestId: "req-1",
     });
+  });
+});
+
+describe("getDocumentContent", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("사용자별 다운로드 경로에서 원본 바이트를 읽는다", async () => {
+    const bytes = Uint8Array.of(0, 255, 42);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(bytes, {
+        headers: { "Content-Type": "application/octet-stream" },
+      }),
+    );
+
+    const file = await getDocumentContent("alice", "/a+b.bin");
+
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/demo-api/documents/content?path=%2Fa%2Bb.bin",
+      expect.objectContaining({ headers: { "X-Demo-User": "alice" } }),
+    );
   });
 });
 

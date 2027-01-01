@@ -58,6 +58,32 @@ pnpm --filter @cp949/storix-demo1-web dev
 `http://localhost:5173/` 접속. `apps/api`까지 로컬로 준비해야 해서 1번보다
 준비물이 많다 — Storix API 서버를 이미 운영 중이 아니면 1번을 권장한다.
 
+### 3. Rust 백엔드로 개별 dev 실행
+
+로컬 전용 모드다. 이웃 작업 폴더 `../storix-rust`의 `README.md`에 따라
+전용 PostgreSQL·VersityGW와 Rust 서버를 `127.0.0.1:3210`에 기동한다.
+
+```bash
+DEMO_WAS_STORIX_BACKEND=rust \
+DEMO_WAS_STORIX_BASE_URL=http://127.0.0.1:3210 \
+DEMO_WAS_NAMESPACE_ID=demo-rust \
+pnpm --filter @cp949/storix-demo1-was dev
+
+# 별도 터미널
+pnpm --filter @cp949/storix-demo1-web dev --host 127.0.0.1
+```
+
+`http://127.0.0.1:5173/`에서 사용자별 파일 목록, 업로드, 다운로드, 복사,
+삭제를 확인한다. namespace는 최초 파일을 올릴 때부터 사용한다. 기존 경로로
+다시 업로드하면 409를 반환한다. 같은 namespace 내 복사는 Blob을 공유한다.
+
+- WAS와 Rust 서버는 같은 호스트의 loopback에서 실행한다. Rust 모드는 서비스
+  키를 요구하지 않는다. 데모 사용자 선택은 실제 사용자 인증이 아니다.
+- 폴더 관리, 검색, 이동, MIME 변경, 재개 업로드, 공개 발행은 Rust 모드에서
+  제공하지 않는다. 다운로드는 WAS가 스트리밍하고 브라우저가 파일 전체를
+  받아 저장한다.
+- 기존 API를 쓰는 dev 모드는 위의 2번 설정으로 실행한다.
+
 ### 기동 시 namespace 확보
 
 WAS는 기동할 때마다 `demo`(PRIVATE)와 `demo-public`(PUBLIC) namespace를 확보한다.

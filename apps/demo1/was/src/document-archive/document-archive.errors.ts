@@ -55,3 +55,13 @@ export class InvalidRequestBodyError extends DomainError {
     super(`요청 본문의 ${field}는 문자열이어야 함`);
   }
 }
+
+/** 사용자 루트에 파일 작업을 요청한 오류다. */
+export class DocumentFileRequiredError extends DomainError {
+  readonly code = 'DOCUMENT_FILE_REQUIRED';
+  readonly status = 400;
+
+  constructor() {
+    super('사용자 루트 아래의 파일 경로가 필요함');
+  }
+}

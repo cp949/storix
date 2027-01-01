@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, NotImplementedException } from '@nestjs/common';
 import type { DemoWasConfig } from '../config/demo-was-config.js';
 import { DEMO_WAS_CONFIG } from '../config/demo-was-config.js';
 import type {
@@ -19,6 +19,26 @@ import type {
 import { StorixApiError, StorixClientNotBootstrappedError } from './storix-client.errors.js';
 import { StorixHttpClient } from './storix-http.client.js';
 import { derivePublicPath } from './public-path.js';
+
+interface RustFileMetadata {
+  readonly size_bytes: number;
+  readonly content_type: string;
+}
+
+interface RustListPage {
+  readonly items: ReadonlyArray<RustFileMetadata & { path: string }>;
+  readonly next_cursor: string | null;
+}
+
+function rustEntry(path: string, metadata: RustFileMetadata): FileEntry {
+  return {
+    path,
+    name: path.slice(path.lastIndexOf('/') + 1),
+    type: 'FILE',
+    size: metadata.size_bytes,
+    mimeType: metadata.content_type,
+  };
+}
 
 interface NamespaceCreateResponse {
   readonly id: string;
@@ -42,7 +62,26 @@ export class StorixClient implements StorixClientPort {
     @Inject(DEMO_WAS_CONFIG) private readonly config: DemoWasConfig,
   ) {}
 
+  /** Rust API를 쓰는 WAS인지 확인한다. */
+  get rustMode(): boolean {
+    return this.config.storixBackend === 'rust';
+  }
+
+  private requireLegacyBackend(): void {
+    if (this.rustMode) {
+      throw new NotImplementedException('Rust 모드에서 지원하지 않는 작업');
+    }
+  }
+
+  private rustPath(route: 'files' | 'copy' | 'list'): string {
+    return `/v1/${this.requireDemoNamespaceId()}/${route}`;
+  }
+
   async ensureDemoNamespace(): Promise<string> {
+    if (this.rustMode) {
+      this.demoNamespaceId = this.config.namespaceId;
+      return this.requireDemoNamespaceId();
+    }
     this.demoNamespaceId =
       this.config.namespaceId ??
       (await this.createNamespace(this.config.namespaceName, 'PRIVATE', 'demo-was:namespace:private'));
@@ -50,6 +89,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async ensurePublicNamespace(): Promise<string> {
+    this.requireLegacyBackend();
     this.publicNamespaceId = await this.createNamespace(
       this.config.publicNamespaceName,
       'PUBLIC',
@@ -73,6 +113,17 @@ export class StorixClient implements StorixClientPort {
   }
 
   async list(path: string, cursor?: string): Promise<EntryPage> {
+    if (this.rustMode) {
+      const page = await this.http.requestJson<RustListPage>({
+        method: 'GET',
+        path: this.rustPath('list'),
+        query: { prefix: path.slice(1), after: cursor },
+      });
+      return {
+        items: page.items.map((item) => rustEntry(`/${item.path}`, item)),
+        nextCursor: page.next_cursor,
+      };
+    }
     return this.http.requestJson<EntryPage>({
       method: 'GET',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/ls`,
@@ -81,6 +132,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async setMimeType(path: string, mimeType: string): Promise<FileEntry> {
+    this.requireLegacyBackend();
     const namespaceId = this.requireDemoNamespaceId();
     const stat = await this.http.requestJson<FileStat>({
       method: 'GET',
@@ -100,6 +152,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async createDirectory(path: string): Promise<void> {
+    this.requireLegacyBackend();
     await this.http.request({
       method: 'POST',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/mkdir`,
@@ -108,6 +161,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async move(source: string, destination: string): Promise<void> {
+    this.requireLegacyBackend();
     await this.http.request({
       method: 'POST',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/mv`,
@@ -116,6 +170,15 @@ export class StorixClient implements StorixClientPort {
   }
 
   async copy(source: string, destination: string): Promise<void> {
+    if (this.rustMode) {
+      const response = await this.http.request({
+        method: 'POST',
+        path: this.rustPath('copy'),
+        json: { source: source.slice(1), destination: destination.slice(1) },
+      });
+      await response.body?.cancel();
+      return;
+    }
     await this.http.request({
       method: 'POST',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/cp`,
@@ -124,6 +187,15 @@ export class StorixClient implements StorixClientPort {
   }
 
   async remove(path: string, recursive: boolean): Promise<void> {
+    if (this.rustMode && !recursive) {
+      await this.http.request({
+        method: 'DELETE',
+        path: this.rustPath('files'),
+        query: { path: path.slice(1) },
+      });
+      return;
+    }
+    this.requireLegacyBackend();
     await this.http.request({
       method: 'POST',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/rm`,
@@ -132,6 +204,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async find(path: string, name: string, cursor?: string): Promise<EntryPage> {
+    this.requireLegacyBackend();
     return this.http.requestJson<EntryPage>({
       method: 'GET',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/find`,
@@ -146,6 +219,18 @@ export class StorixClient implements StorixClientPort {
     }
     if (metadata.contentLength !== undefined) {
       headers['content-length'] = String(metadata.contentLength);
+    }
+
+    if (this.rustMode) {
+      const file = await this.http.requestJson<RustFileMetadata>({
+        method: 'PUT',
+        path: this.rustPath('files'),
+        query: { path: path.slice(1) },
+        headers: { ...headers, 'if-none-match': '*' },
+        body,
+        duplex: 'half',
+      });
+      return rustEntry(path, file);
     }
 
     return this.http.requestJson<FileEntry>({
@@ -163,6 +248,7 @@ export class StorixClient implements StorixClientPort {
     idempotencyKey: string | undefined,
     scope: string,
   ): Promise<UploadSessionCreated> {
+    this.requireLegacyBackend();
     return this.http.requestJson<UploadSessionCreated>({
       method: 'POST',
       path: this.uploadSessionsPath(),
@@ -175,6 +261,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async getUploadSession(sessionId: string): Promise<UploadSessionStatus> {
+    this.requireLegacyBackend();
     return this.http.requestJson<UploadSessionStatus>({
       method: 'GET',
       path: this.uploadSessionPath(sessionId),
@@ -188,6 +275,7 @@ export class StorixClient implements StorixClientPort {
     contentLength: string | undefined,
     contentType: string | undefined,
   ): Promise<UploadPartResult> {
+    this.requireLegacyBackend();
     return this.http.requestJson<UploadPartResult>({
       method: 'PUT',
       path: `${this.uploadSessionPath(sessionId)}/parts/${encodeURIComponent(index)}`,
@@ -201,6 +289,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async completeUploadSession(sessionId: string): Promise<UploadSessionCompletion> {
+    this.requireLegacyBackend();
     const response = await this.http.request({
       method: 'POST',
       path: `${this.uploadSessionPath(sessionId)}/complete`,
@@ -212,6 +301,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async cancelUploadSession(sessionId: string): Promise<UploadSessionStatus> {
+    this.requireLegacyBackend();
     return this.http.requestJson<UploadSessionStatus>({
       method: 'DELETE',
       path: this.uploadSessionPath(sessionId),
@@ -226,7 +316,19 @@ export class StorixClient implements StorixClientPort {
     return `${this.uploadSessionsPath()}/${encodeURIComponent(sessionId)}`;
   }
 
+  /** Rust의 파일 응답을 스트리밍할 수 있게 그대로 돌려준다. */
+  async readContent(path: string, signal: AbortSignal): Promise<Response> {
+    return this.http.request({
+      method: 'GET',
+      path: this.rustPath('files'),
+      query: { path: path.slice(1) },
+      headers: { 'accept-encoding': 'identity' },
+      signal,
+    });
+  }
+
   async createDownload(path: string): Promise<PresignedDownload> {
+    this.requireLegacyBackend();
     return this.http.requestJson<PresignedDownload>({
       method: 'GET',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/presigned-download`,
@@ -235,6 +337,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async publish(path: string): Promise<PublicLink> {
+    this.requireLegacyBackend();
     const source = await this.http.request({
       method: 'GET',
       path: `/api/v2/namespaces/${this.requireDemoNamespaceId()}/fs/content`,
@@ -263,6 +366,7 @@ export class StorixClient implements StorixClientPort {
   }
 
   async unpublish(path: string): Promise<void> {
+    this.requireLegacyBackend();
     await this.http.request({
       method: 'POST',
       path: `/api/v2/namespaces/${this.requirePublicNamespaceId()}/fs/rm`,
