@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [1.7.4] - 2027-01-01
+
 ### Changed
 
 - API와 데모 WAS의 NestJS를 12.8.0으로 올렸다. S3 스토리지의 AWS SDK는 3.1200.0, 오류 보고의 `@sentry/node`는 11.30.0으로 올렸다. 롤백하려면 각 `package.json`과 `pnpm-lock.yaml`을 되돌린다.
