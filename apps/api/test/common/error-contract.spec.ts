@@ -129,15 +129,13 @@ describe('오류 응답 계약 (미들웨어+필터+인터셉터 파이프라인
     const truncatedGzip = gzipSync(good).subarray(0, 10);
 
     function post(path: string, encoding: string, body: Buffer) {
-      return (
-        request(app.getHttpServer())
-          .post(path)
-          .set('Content-Type', 'application/json')
-          .set('Content-Encoding', encoding)
-          // supertest는 JSON 타입의 Buffer를 다시 직렬화하므로 그대로 보내도록 지정한다.
-          .serialize((b: unknown) => b as string)
-          .send(body)
-      );
+      return request(app.getHttpServer())
+        .post(path)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', encoding)
+        // supertest는 JSON 타입의 Buffer를 다시 직렬화하므로 그대로 보내도록 지정한다.
+        .serialize((b: unknown) => b as string)
+        .send(body);
     }
 
     it.each<[string, string, Buffer]>([

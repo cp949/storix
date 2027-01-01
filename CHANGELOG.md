@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- API와 데모 WAS의 NestJS를 12.8.0으로 올렸다. S3 스토리지의 AWS SDK는 3.1200.0, 오류 보고의 `@sentry/node`는 11.30.0으로 올렸다. 롤백하려면 각 `package.json`과 `pnpm-lock.yaml`을 되돌린다.
+
+### Security
+
+- API와 데모 WAS의 테스트 도구(`jest`)가 사용하는 `js-yaml`을 3.15.3으로 올려 자원 소모 취약점([GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j))을 수정했다.
+
 ## [1.7.3] - 2027-01-01
 
 ### Added
