@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { DataSource } from 'typeorm';
+import { DataSource, type DataSourceOptions } from 'typeorm';
 import { AuditLogRepository } from '../../src/persistence/audit-log.repository.js';
 import { AuditLogEntity } from '../../src/persistence/entities/audit-log.entity.js';
 import { BlobEntity } from '../../src/persistence/entities/blob.entity.js';
@@ -152,5 +152,68 @@ describe('AuditLogRepository', () => {
         expect.objectContaining({ requestId: 'req-no-trash', trashId: null }),
       ]),
     );
+  });
+
+  // 커밋 방식은 저장 결과에 드러나지 않는다.
+  // 커밋 시점에 실행되는 지연 트리거가 그 트랜잭션의 synchronous_commit 값을 옮겨 적게 한다.
+  describe('비동기 커밋', () => {
+    let single: DataSource;
+
+    beforeAll(async () => {
+      await dataSource.query('CREATE TABLE audit_commit_probe (request_id text, mode text)');
+      await dataSource.query(`
+        CREATE FUNCTION probe_audit_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          INSERT INTO audit_commit_probe VALUES (NEW.request_id, current_setting('synchronous_commit'));
+          RETURN NEW;
+        END $$`);
+      await dataSource.query(`
+        CREATE CONSTRAINT TRIGGER audit_commit_probe AFTER INSERT ON audit_log
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION probe_audit_commit()`);
+      // 커넥션 1개짜리 풀이라 record() 뒤의 조회가 같은 커넥션을 쓴다.
+      single = new DataSource({ ...dataSource.options, extra: { max: 1 } } as DataSourceOptions);
+      await single.initialize();
+    });
+
+    afterAll(async () => {
+      if (single?.isInitialized) await single.destroy();
+      await dataSource.query('DROP TRIGGER IF EXISTS audit_commit_probe ON audit_log');
+      await dataSource.query('DROP FUNCTION IF EXISTS probe_audit_commit()');
+      await dataSource.query('DROP TABLE IF EXISTS audit_commit_probe');
+    });
+
+    /** 커밋 방식 시험용 감사 항목. 저장 내용은 판정에 쓰지 않는다. */
+    const entry = (requestId: string, operation = 'FsController.stat') => ({
+      requestId,
+      namespaceId,
+      snapshotId: null,
+      operation,
+      path: '/a.txt',
+      detail: null,
+      caller: null,
+      status: 200,
+    });
+
+    it('감사 행만 비동기 커밋하고 커넥션의 synchronous_commit 설정을 바꾸지 않는다', async () => {
+      await new AuditLogRepository(single).record(entry('req-async-commit'));
+
+      expect(
+        await single.query("SELECT mode FROM audit_commit_probe WHERE request_id = 'req-async-commit'"),
+      ).toEqual([{ mode: 'off' }]);
+      expect(await single.query('SHOW synchronous_commit')).toEqual([{ synchronous_commit: 'on' }]);
+    });
+
+    it('저장에 실패해도 커넥션을 돌려주고 다음 기록을 저장한다', async () => {
+      const singleRepository = new AuditLogRepository(single);
+      await expect(singleRepository.record(entry('req-too-long', 'x'.repeat(129)))).rejects.toThrow();
+
+      await singleRepository.record(entry('req-after-failure'));
+      expect(await single.query('SHOW synchronous_commit')).toEqual([{ synchronous_commit: 'on' }]);
+      expect(
+        await single
+          .getRepository(AuditLogEntity)
+          .findBy([{ requestId: 'req-too-long' }, { requestId: 'req-after-failure' }]),
+      ).toEqual([expect.objectContaining({ requestId: 'req-after-failure' })]);
+    });
   });
 });

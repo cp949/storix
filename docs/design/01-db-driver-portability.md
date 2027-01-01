@@ -108,6 +108,9 @@ repository의 쿼리는 가능한 한 두 드라이버가 같은 SQL을 공유�
   - `new Date()`에 그대로 넘기면 V8이 로컬 타임존으로 해석한다.
   - `parseSqlTimestamp`는 `T`·`Z`를 보정한다.
   - TypeORM 엔티티 경로는 이 보정을 제공한다.
+- 감사 행 커밋: PostgreSQL은 INSERT의 `RETURNING set_config(...)`로 비동기 커밋한다.
+  - SQLite는 그대로 저장한다.
+  - 결정은 api ADR-0010의 "비동기 커밋".
 - `LIKE`: SQLite 연결 직후 `PRAGMA case_sensitive_like = ON`을 실행한다(`persistence.module.ts`).
   - SQLite의 기본 동작은 ASCII 대소문자를 무시한다.
   - PRAGMA는 PostgreSQL의 대소문자 구별 동작에 맞춘다.

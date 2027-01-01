@@ -10,6 +10,7 @@
 
 ### Changed
 
+- PostgreSQL에서 감사 로그(`audit_log`)를 비동기 커밋(`synchronous_commit = off`)으로 저장한다. 동시 요청이 많을 때 DB 커넥션이 감사 기록의 디스크 쓰기를 기다리느라 묶여 읽기까지 느려지던 문제를 줄인다. 파일·namespace 변경의 커밋 방식은 그대로다. 위험: PostgreSQL이 비정상 종료하면 직전 감사 행이 사라질 수 있다. PostgreSQL 기본 설정에서 유실 구간은 1초 미만이다(api ADR-0010). SQLite는 달라지지 않는다. 설정과 migration은 필요 없다. 롤백: 이전 이미지로 되돌린다.
 - 워크스페이스의 pnpm을 12.31.0, AWS 시크릿 어댑터의 pnpm을 12.29.0으로 올렸다. 롤백하려면 해당 `packageManager`와 lockfile을 되돌린다.
 - API와 데모 WAS의 NestJS를 12.7.6으로 올렸다. S3 스토리지의 AWS SDK는 3.1197.0, AWS 시크릿 어댑터의 AWS SDK는 3.1189.0으로 올렸다. API 헬스 체크의 `@nestjs/terminus`는 12.2.1, 오류 보고의 `@sentry/node`는 11.29.0, 데모 WAS의 HTTP 클라이언트 `undici`는 8.14.1로 올렸다.
 - SQLite 드라이버 `better-sqlite3`를 13.2.0으로 올렸다(내장 SQLite 3.54.1). 드라이버 호환 범위에 13이 포함된 TypeORM 1.1.4를 함께 적용했다.
